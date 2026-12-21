@@ -479,6 +479,25 @@ internal static class DiscoveryFeed
             if (!session.Initialized && session.LastError is null) _ = LoadPageAsync(append: false);
         }
 
+        // Follow the latest-first switch. Rows whose site keeps the same feed stay as they are.
+        void SyncFeed()
+        {
+            var current = GetOrCreateSession(source, defaultAspect);
+            if (current.FeedKey == session.FeedKey) return;
+            CancelPending();
+            session = current;
+            autoFillsSinceScroll = 0;
+            restorePending = true;
+            if (!session.Initialized) RenderFromSession(resetRow: true);
+            ShowVisibleShelf();
+        }
+
+        void SettingChanged(SettingsDomain domain, string key)
+        {
+            if (key == "homePreferLatest")
+                shelf.DispatcherQueue.TryEnqueue(() => { if (shelf.IsLoaded) SyncFeed(); });
+        }
+
         shelf.EffectiveViewportChanged += (sender, e) =>
         {
             var rect = e.EffectiveViewport;
@@ -489,6 +508,9 @@ internal static class DiscoveryFeed
         shelf.Loaded += (_, _) =>
         {
             reload.Add(Refresh);
+            AppSettings.Instance.Changed -= SettingChanged;
+            AppSettings.Instance.Changed += SettingChanged;
+            SyncFeed();
             ShowVisibleShelf();
         };
 
@@ -496,6 +518,7 @@ internal static class DiscoveryFeed
         {
             restorePending = true;
             reload.Remove(Refresh);
+            AppSettings.Instance.Changed -= SettingChanged;
             CancelPending();
         };
 
